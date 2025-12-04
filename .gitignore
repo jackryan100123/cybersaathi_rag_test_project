@@ -1,0 +1,29 @@
+.env
+node_modules
+
+# Logs
+logs/
+*.log
+
+# Vector store data
+chroma_db/
+*.db
+*.sqlite
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+dist/
+build/

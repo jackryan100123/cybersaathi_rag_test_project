@@ -1,0 +1,366 @@
+Project Context
+
+The current backend repo is: cyber_chatbot_backend (Node.js, Express).
+
+It is already deployed on AWS EC2 and is being used by a mobile app published on the Google Play Store.
+
+The current backend calls a remote LLM API from a mostly single-file entrypoint (index.js or similar).
+
+I now want a more powerful, modular, RAG-enabled backend that can use:
+
+A local LLM (for development and potentially self-hosted production on EC2 later).
+
+A knowledge base related to:
+
+Chandigarh Police (structure, units, contacts, services, Zero E-FIR, helplines, cyber cell details, etc.)
+
+Cyber crime awareness, cyber hygiene, fraud types, and reporting workflows.
+
+RAG (Retrieval-Augmented Generation) for better, context-aware answers for citizens.
+
+I will add PDFs, TXT files and other documents into a dedicated knowledge_base/ (or similar) folder. The system must be able to ingest from there.
+
+The backend must continue to serve the existing production mobile app without breaking it, while we add a new, improved “v2” chatbot flow.
+
+High-Level Goals
+
+Best-in-class citizen chatbot for Chandigarh Police
+
+Domain: cyber awareness, cyber crime reporting, safe online practices, financial fraud, social media safety, etc.
+
+Tone: clear, polite, factual, non-panic-inducing, and citizen-friendly.
+
+Always encourage use of official channels like:
+
+1930 helpline for financial cyber fraud,
+
+national cybercrime reporting portal,
+
+and visits to PS-Cyber Crime / local police stations where needed.
+
+Modular backend architecture (no more single big index.js)
+
+Clean separation of layers:
+
+HTTP/API layer (routes, controllers)
+
+Business logic (services / use-cases)
+
+RAG pipeline (retrieval, prompt-building, LLM calls)
+
+Data/infra layer (DB, vector store, config)
+
+Utilities (logging, error handling, middleware, validation)
+
+Refactor existing logic from index.js into this structure while keeping behavior identical where required.
+
+RAG + LangChain (JavaScript/TypeScript version)
+
+Use LangChain JS/TS to build a RAG pipeline:
+
+Step 1: Embed the user query (using a multilingual embedding model).
+
+Step 2: Retrieve top-k relevant documents from a vector store.
+
+Step 3: Construct a prompt that includes:
+
+System instructions for “Cyber Saathi – Chandigarh Police Cyber Awareness Assistant”.
+
+Retrieved context fragments (properly quoted and separated).
+
+User question.
+
+Step 4: Call an LLM endpoint (local or remote) to generate a response.
+
+Step 5: Optionally fall back to remote LLM if local one fails or confidence is low, especially in hybrid mode.
+
+Dual Mode: Remote LLM (current) + Local RAG (new), with Hybrid capability
+
+Keep the current behavior intact for production:
+
+Existing endpoint (e.g., POST /api/chat) must still call the existing remote LLM pipeline by default.
+
+Introduce a new “v2” path in a safe way:
+
+Option A: New endpoint, e.g. POST /api/chat_v2 that uses the RAG + (local/hybrid) LLM pipeline.
+
+Option B: A feature flag via environment variable (e.g. USE_RAG=true/false) that switches the logic inside the same /api/chat endpoint.
+
+Preferred overall behavior:
+
+Production default: LLM_MODE=remote, USE_RAG=false.
+
+Staging / local dev: LLM_MODE=local or hybrid, USE_RAG=true.
+
+Do not break current production users; all changes must be backward compatible.
+
+Multilingual support
+
+The chatbot must work in English, Hindi, Punjabi, and Hinglish.
+
+The system should:
+
+Detect the language of the user query (even approximately).
+
+Use multilingual embeddings so that questions and documents in different languages can still match.
+
+Respond in the same language as the user, unless emergency instructions require clarity.
+
+LLM and embedding layer must be designed to be multilingual-ready (model choice configurable via env/config).
+
+Technical Requirements
+
+
+2. RAG Implementation Details
+
+Use LangChain JS to:
+
+Load documents (initially from knowledge_base/ containing PDFs, TXT, JSON) related to Chandigarh Police and cyber awareness.
+
+Split them into chunks with sensible chunk size and overlap.
+
+Generate multilingual embeddings using a local or remote embedding model.
+
+Store vectors in a local vector store. Start with something simple and swappable:
+
+e.g.,  Chroma (if easy to integrate),
+
+but design an abstraction so we can later swap to pgvector, Qdrant, or other vector DB.
+
+Build a ragPipeline.answer(userInput, options) function that:
+
+Accepts { message, conversationHistory, metadata }.
+
+Performs language detection on message.
+
+Creates a retrieval query embedding.
+
+Calls the vector store to get top-k relevant chunks.
+
+Builds a prompt that includes:
+
+Role: Chandigarh Police Cyber Awareness Assistant for citizens (Cyber Saathi).
+
+Instructions to:
+
+Stick to verified information from the knowledge base and official references.
+
+When unsure, clearly state limitations and suggest:
+
+Calling 1930 for financial fraud,
+
+Visiting Cyber Crime Police Station / local PS,
+
+Using the official cybercrime reporting portal.
+
+Avoid giving legal conclusions or non-cyber medical/financial advice.
+
+The retrieved context: context chunks with minimal formatting and source metadata.
+
+A compact summary of recent conversation history if available.
+
+The user’s latest question.
+
+A note about the user’s language and requirement to respond in the same language.
+
+Calls the LLM router, which decides:
+
+Local LLM (LLM_MODE=local),
+
+Remote LLM (LLM_MODE=remote),
+
+Or local-first-with-remote-fallback (LLM_MODE=hybrid).
+
+Returns a structured response, for example:
+
+{ answer, sources, language, safetyFlags, usedLlmMode }.
+
+3. Knowledge Base
+
+Design a simple ingestion pipeline to add/update:
+
+Chandigarh Police related data (organisation, offices, designations, contact numbers, jurisdiction, etc.).
+
+Cyber awareness content (types of scams, reporting steps, do’s & don’ts, common fraud scenarios).
+
+I will place PDFs, TXT, and JSON files into knowledge_base/.
+
+Ingestion pipeline should:
+
+Use loaders to read these files,
+
+Normalize to a document schema like:
+
+id, title, body, source_type, source_name, tags, language, last_updated.
+
+Support incremental re-embedding so that only changed/added documents are reprocessed.
+
+Make it easy to run something like:
+
+npm run ingest-knowledge
+
+which builds/updates the vector store from knowledge_base/.
+
+The bot must be a mix of available data and the model intelligence combined:
+
+LLM handles reasoning, summarization, multi-turn dialogue.
+
+Knowledge base provides authoritative, Chandigarh Police-specific and cyber-specific facts.
+
+4. Context Awareness & Conversation Handling
+
+Implement conversation-aware answering:
+
+Accept an optional conversationHistory array from the mobile app (last N user/assistant turns).
+
+Optionally summarize long histories before including them in the prompt.
+
+Add a simple intent classification step (can be rule-based + LLM prompt or just LLM-based) to categorize each query:
+
+“Information / FAQ”
+
+“Report / urgent help”
+
+“Educational / awareness”
+
+For high-risk or emergency intent (e.g. threats, ongoing fraud, suicidal content, physical danger):
+
+The assistant should clearly advise:
+
+Dial emergency numbers (e.g. local police/112) where appropriate.
+
+Call 1930 for financial cyber fraud.
+
+Use the official national cybercrime portal.
+
+Visit the nearest police station / Cyber Crime Police Station.
+
+Ensure prompt instructions enforce safe, responsible tone and do not encourage vigilante justice, hacking, or illegal activity.
+
+5. Configuration & Environment
+
+Use environment variables (centralized in config/env.js) for:
+
+LLM_MODE = remote | local | hybrid.
+
+USE_RAG = true / false.
+
+LOCAL_LLM_BASE_URL (e.g., Ollama or another local HTTP LLM server).
+
+REMOTE_LLM_BASE_URL, REMOTE_LLM_API_KEY, and model names.
+
+Embedding model configuration:
+
+Local embedding server URL (if any),
+
+Or remote embedding API if used.
+
+Basic feature flags:
+
+ENABLE_LANG_DETECTION,
+
+MAX_HISTORY_TURNS, etc.
+
+Defaults must be safe:
+
+Production (current app):
+
+LLM_MODE=remote
+
+USE_RAG=false
+
+Staging/local dev:
+
+LLM_MODE=local or hybrid
+
+USE_RAG=true
+
+6. Backwards Compatibility / Safety
+
+Do NOT remove or break existing endpoints used by the current Play Store app.
+
+Either:
+
+Add POST /api/chat_v2 for the new RAG-powered chatbot flow, OR
+
+Use the USE_RAG flag inside the existing /api/chat route to switch behavior.
+
+Keep the legacy behavior available so I can roll back quickly by changing env vars only.
+
+Add:
+
+Input validation (e.g., basic length checks, required fields).
+
+Central error handling middleware with user-friendly error responses.
+
+Optional rate limiting to protect against abuse.
+
+7. Quality
+
+Write clean, readable, well-commented code with clear separation of concerns.
+
+Use async/await consistently and proper error propagation.
+
+Add at least a few basic tests (unit or integration) for:
+
+ragPipeline.answer (with mocked vector store and LLM).
+
+chat.controller happy path and error path.
+
+llmRouter to ensure correct routing based on LLM_MODE.
+
+Add a /health endpoint that checks:
+
+Server process is running.
+
+(Optionally) local LLM server is reachable.
+
+(Optionally) vector store/DB connectivity.
+
+What I Want You To Do
+
+Analyze the existing codebase structure and propose a refactored file/folder layout as described.
+
+Implement the modular architecture, moving existing logic out of index.js into appropriate modules without changing current behavior for the existing production chat endpoint.
+
+Implement the RAG pipeline using LangChain JS, a multilingual embedding setup, and a simple, swappable vector store.
+
+Add a new RAG-powered chatbot endpoint (/api/chat_v2) or a feature-flag-based switch on /api/chat without breaking current production behavior.
+
+Implement multilingual support (English, Hindi, Punjabi, Hinglish) with:
+
+Language detection utility,
+
+Multilingual embeddings,
+
+LLM prompts that respond in the user’s language.
+
+Provide any necessary setup scripts or documentation notes, including:
+
+How to build/update the vector store from the knowledge_base/ folder.
+
+How to start and configure a local LLM server (e.g., on AWS EC2 via Ollama or similar).
+
+How to configure env vars for:
+
+Remote-only,
+
+Local-only,
+
+Hybrid modes.
+
+Keep changes incremental and safe so I can:
+
+Deploy to a staging environment first,
+
+Test thoroughly,
+
+Then later enable RAG / local LLM in production with minimal risk.
+
+Start by:
+
+Scanning the current repo,
+
+Proposing a final structure,
+
+Then refactoring step-by-step with clear explanations and migration safety in mind.
